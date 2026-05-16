@@ -19,6 +19,13 @@ on:
     paths:
       - '<your-tex-dir>/**'
       - '.github/workflows/build.yml'
+
+# Both lines below are REQUIRED. Without contents: write the auto-commit step
+# fails silently; without secrets: inherit the reusable workflow cannot use
+# GITHUB_TOKEN for its checkout, which surfaces as a startup_failure.
+permissions:
+  contents: write
+
 jobs:
   build:
     uses: daisukeadachi/latex-ci/.github/workflows/build-latex.yml@v1
@@ -29,6 +36,7 @@ jobs:
       run-bibtex: 'true'              # set to 'false' to skip
       placeholder-grep: ''            # optional, see below
       auto-commit: 'true'             # set to 'false' for artifact-only builds
+    secrets: inherit
 ```
 
 Pin to a tag (`@v1`) so behavior is reproducible. `@main` works during early iteration but exposes you to upstream changes.
