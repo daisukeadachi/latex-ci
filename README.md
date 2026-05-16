@@ -48,7 +48,8 @@ Pin to a tag (`@v1`) so behavior is reproducible. `@main` works during early ite
 | `working-directory` | `.` | Directory containing the main `.tex` file |
 | `main-file` | `main` | Basename without extension. CI compiles `<main-file>.tex` |
 | `engine` | `xelatex` | `xelatex`, `pdflatex`, or `lualatex` |
-| `run-bibtex` | `'true'` | Run `bibtex <main-file>` between passes |
+| `run-bibtex` | `'true'` | Run a bibliography tool between passes. The tool is selected by `bib-engine` |
+| `bib-engine` | `'bibtex'` | `bibtex` (for natbib/BibTeX) or `biber` (for biblatex). Has no effect when `run-bibtex` is `'false'` |
 | `placeholder-grep` | `''` | Extended-regex pattern. If matched in `<main-file>.log`, the auto-commit step is skipped. See below |
 | `auto-commit` | `'true'` | Commit the rebuilt PDF back to the branch with a `[skip ci]` message. The workflow always uploads the PDF as an artifact regardless of this setting |
 | `texlive-packages` | `''` | Space-separated apt packages to install on top of the base set (texlive-xetex/luatex, recommended/extra fonts, latex-extra, bibtex-extra, publishers, science) |

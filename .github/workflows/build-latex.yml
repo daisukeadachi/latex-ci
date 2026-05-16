@@ -24,9 +24,13 @@ on:
         type: string
         default: 'xelatex'
       run-bibtex:
-        description: 'Whether to run bibtex between LaTeX passes (true / false).'
+        description: 'Whether to run a bibliography tool between LaTeX passes (true / false). The tool itself is selected by `bib-engine`.'
         type: string
         default: 'true'
+      bib-engine:
+        description: 'Bibliography tool: bibtex (default; for natbib/BibTeX projects) or biber (for biblatex projects).'
+        type: string
+        default: 'bibtex'
       placeholder-grep:
         description: 'Extended-regex pattern to search for in the LaTeX log. If matched, the rebuilt PDF is treated as incomplete and auto-commit is skipped. Empty disables the check.'
         type: string
@@ -72,6 +76,7 @@ jobs:
             texlive-bibtex-extra \
             texlive-publishers \
             texlive-science \
+            biber \
             ${{ inputs.texlive-packages }}
 
       - name: Compile ${{ inputs.main-file }}.tex
@@ -80,13 +85,18 @@ jobs:
           ENGINE: ${{ inputs.engine }}
           MAIN: ${{ inputs.main-file }}
           RUN_BIBTEX: ${{ inputs.run-bibtex }}
+          BIB_ENGINE: ${{ inputs.bib-engine }}
         run: |
           set -e
           # Pass 1 -- tolerate missing macros / undefined references; the
           # halt-on-error pass is the FINAL one, which catches genuine errors.
           "$ENGINE" -interaction=nonstopmode "$MAIN.tex" || true
           if [ "$RUN_BIBTEX" = "true" ]; then
-            bibtex "$MAIN" || true
+            case "$BIB_ENGINE" in
+              bibtex) bibtex "$MAIN" || true ;;
+              biber)  biber "$MAIN"  || true ;;
+              *) echo "Unknown bib-engine: $BIB_ENGINE" >&2; exit 2 ;;
+            esac
           fi
           "$ENGINE" -interaction=nonstopmode "$MAIN.tex" || true
           "$ENGINE" -interaction=nonstopmode -halt-on-error "$MAIN.tex"
