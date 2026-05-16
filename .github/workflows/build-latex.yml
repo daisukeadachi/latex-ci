@@ -1,0 +1,133 @@
+name: Build LaTeX document (reusable)
+
+# Reusable workflow that compiles a LaTeX document on push and (optionally)
+# commits the rebuilt PDF back to the calling branch. Designed for Beamer
+# slide decks, working-paper drafts, and similar single-main-file projects.
+#
+# Calling repos should invoke it from their own .github/workflows/build.yml
+# with a `uses:` line pointing at a tagged version of this workflow. Inputs
+# are documented under workflow_call.inputs below.
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: 'Directory containing the main .tex file (relative to repo root).'
+        type: string
+        default: '.'
+      main-file:
+        description: 'Basename of the main .tex (without extension). xelatex/pdflatex will be invoked on <main-file>.tex.'
+        type: string
+        default: 'main'
+      engine:
+        description: 'LaTeX engine: xelatex, pdflatex, or lualatex.'
+        type: string
+        default: 'xelatex'
+      run-bibtex:
+        description: 'Whether to run bibtex between LaTeX passes (true / false).'
+        type: string
+        default: 'true'
+      placeholder-grep:
+        description: 'Extended-regex pattern to search for in the LaTeX log. If matched, the rebuilt PDF is treated as incomplete and auto-commit is skipped. Empty disables the check.'
+        type: string
+        default: ''
+      auto-commit:
+        description: 'Whether to commit the rebuilt PDF back to the branch (true / false).'
+        type: string
+        default: 'true'
+      texlive-packages:
+        description: 'Additional apt packages to install (space-separated). The base set already includes texlive-xetex, recommended fonts, extra fonts, latex-extra, bibtex-extra, publishers, and science.'
+        type: string
+        default: ''
+      artifact-name:
+        description: 'Name for the uploaded PDF artifact. The ref name and SHA are appended.'
+        type: string
+        default: 'built-pdf'
+      artifact-retention-days:
+        description: 'Days to keep the artifact (1-90).'
+        type: number
+        default: 30
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install TeX Live
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            texlive-xetex \
+            texlive-luatex \
+            texlive-fonts-recommended \
+            texlive-fonts-extra \
+            texlive-latex-extra \
+            texlive-bibtex-extra \
+            texlive-publishers \
+            texlive-science \
+            ${{ inputs.texlive-packages }}
+
+      - name: Compile ${{ inputs.main-file }}.tex
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          ENGINE: ${{ inputs.engine }}
+          MAIN: ${{ inputs.main-file }}
+          RUN_BIBTEX: ${{ inputs.run-bibtex }}
+        run: |
+          set -e
+          # Pass 1 -- tolerate missing macros / undefined references; the
+          # halt-on-error pass is the FINAL one, which catches genuine errors.
+          "$ENGINE" -interaction=nonstopmode "$MAIN.tex" || true
+          if [ "$RUN_BIBTEX" = "true" ]; then
+            bibtex "$MAIN" || true
+          fi
+          "$ENGINE" -interaction=nonstopmode "$MAIN.tex" || true
+          "$ENGINE" -interaction=nonstopmode -halt-on-error "$MAIN.tex"
+          test -f "$MAIN.pdf"
+
+      - name: Detect placeholder fallback
+        id: detect
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          PATTERN: ${{ inputs.placeholder-grep }}
+          MAIN: ${{ inputs.main-file }}
+        run: |
+          if [ -z "$PATTERN" ]; then
+            echo "placeholder=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if grep -E -q "$PATTERN" "$MAIN.log" 2>/dev/null; then
+            echo "placeholder=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Placeholder pattern matched in $MAIN.log. Auto-commit will be skipped."
+          else
+            echo "placeholder=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload PDF artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact-name }}-${{ github.ref_name }}-${{ github.sha }}
+          path: ${{ inputs.working-directory }}/${{ inputs.main-file }}.pdf
+          retention-days: ${{ inputs.artifact-retention-days }}
+
+      - name: Commit rebuilt PDF if changed
+        if: inputs.auto-commit == 'true' && steps.detect.outputs.placeholder == 'false'
+        env:
+          PDF_PATH: ${{ inputs.working-directory }}/${{ inputs.main-file }}.pdf
+        run: |
+          if git diff --quiet -- "$PDF_PATH"; then
+            echo "$PDF_PATH unchanged, no commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$PDF_PATH"
+          git commit -m "Rebuild $PDF_PATH via CI [skip ci]"
+          git push
