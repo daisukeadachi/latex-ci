@@ -44,7 +44,7 @@ on:
         type: string
         default: ''
       artifact-name:
-        description: 'Name for the uploaded PDF artifact. The ref name and SHA are appended.'
+        description: 'Name for the uploaded PDF artifact. The ref name (slashes replaced by dashes) and SHA are appended.'
         type: string
         default: 'built-pdf'
       artifact-retention-days:
@@ -120,10 +120,14 @@ jobs:
             echo "placeholder=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Sanitize ref name for artifact
+        id: safe_ref
+        run: echo "value=${GITHUB_REF_NAME//\//-}" >> "$GITHUB_OUTPUT"
+
       - name: Upload PDF artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.artifact-name }}-${{ github.ref_name }}-${{ github.sha }}
+          name: ${{ inputs.artifact-name }}-${{ steps.safe_ref.outputs.value }}-${{ github.sha }}
           path: ${{ inputs.working-directory }}/${{ inputs.main-file }}.pdf
           retention-days: ${{ inputs.artifact-retention-days }}
 
